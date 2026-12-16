@@ -1,0 +1,100 @@
+# 1. Create project & install dependencies
+pnpm create vite vite-ts-starter --template vanilla-ts
+cd vite-ts-starter
+pnpm install
+git init
+pnpm add -D eslint @eslint/js typescript-eslint globals prettier eslint-config-prettier husky lint-staged
+
+# 2. ESLint flat config
+cat << 'EOF' > eslint.config.js
+import js from '@eslint/js';
+import globals from 'globals';
+import tseslint from 'typescript-eslint';
+import eslintConfigPrettier from 'eslint-config-prettier';
+
+export default tseslint.config(
+  { ignores: ['dist'] },
+  {
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    files: ['**/*.{ts,tsx}'],
+    languageOptions: {
+      ecmaVersion: 2020,
+      globals: globals.browser,
+    },
+  },
+  eslintConfigPrettier
+);
+EOF
+
+# 3. Prettier & VS Code Format on Save
+cat << 'EOF' > .prettierrc
+{
+  "semi": true,
+  "singleQuote": true,
+  "tabWidth": 2,
+  "trailingComma": "es5"
+}
+EOF
+
+mkdir -p .vscode
+cat << 'EOF' > .vscode/settings.json
+{
+  "editor.formatOnSave": true,
+  "editor.defaultFormatter": "esbenp.prettier-vscode"
+}
+EOF
+
+# 4. Update package.json scripts & lint-staged
+node -e '
+const fs = require("fs");
+const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+pkg.scripts = {
+  ...pkg.scripts,
+  lint: "eslint .",
+  typecheck: "tsc --noEmit",
+  format: "prettier --write .",
+  prepare: "husky"
+};
+pkg["lint-staged"] = {
+  "*.{ts,tsx}": ["eslint --fix", "prettier --write"],
+  "*.{json,css,md,html}": ["prettier --write"]
+};
+fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+'
+
+# 5. Husky pre-commit hook
+pnpm exec husky init
+echo "pnpm exec lint-staged" > .husky/pre-commit
+
+# 6. GitHub Actions CI workflow
+mkdir -p .github/workflows
+cat << 'EOF' > .github/workflows/ci.yml
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+EOF
+
+# 7. Format, verify, and make initial commit
+pnpm format
+pnpm lint && pnpm typecheck && pnpm build
+git add .
+git commit -m "chore: initialize vite-ts-starter"
